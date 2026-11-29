@@ -343,15 +343,15 @@ class M2070ViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    // Hardware & Eco controls
+    // These are app-side preferences, not direct physical controls on the printer.
     fun toggleEcoMode() {
         val current = activeProfile.value ?: return
         viewModelScope.launch {
-            val nextEco = !current.ecoMode
+            val nextEco = !current.tonerSaveMode
             repository.updateProfile(current.copy(ecoMode = nextEco, tonerSaveMode = nextEco))
             showBanner(
-                if (nextEco) "Кнопка Eco M2070 ВКЛ: экономия 20% чёрного тонера MLT-D111S"
-                else "Кнопка Eco M2070 ВЫКЛ: максимальная плотность чёрного тонера"
+                if (nextEco) "Экономия тонера включена для новых заданий. Состояние кнопки Eco на принтере неизвестно."
+                else "Экономия тонера отключена для новых заданий. Состояние кнопки Eco на принтере неизвестно."
             )
         }
     }
@@ -359,80 +359,49 @@ class M2070ViewModel(application: Application) : AndroidViewModel(application) {
     fun setDarknessLevel(level: Int) {
         val current = activeProfile.value ?: return
         viewModelScope.launch {
-            repository.updateProfile(current.copy(darknessLevel = level.coerceIn(1, 3)))
-            val label = when (level) {
-                1 -> "Светлый (экономия Ч/Б тонера)"
-                3 -> "Тёмный (максимальный чёрный)"
-                else -> "Нормальный (стандарт Ч/Б ReCP)"
+            val safeLevel = level.coerceIn(1, 3)
+            repository.updateProfile(current.copy(darknessLevel = safeLevel))
+            val label = when (safeLevel) {
+                1 -> "Светлый"
+                3 -> "Тёмный"
+                else -> "Нормальный"
             }
-            showBanner("Плотность Ч/Б печати: $label")
+            showBanner("Предпочтение плотности сохранено: $label. Применение зависит от драйвера печати.")
         }
     }
 
     fun setDefaultResolution(dpi: Int) {
         val current = activeProfile.value ?: return
+        val safeDpi = dpi.coerceIn(300, 1200)
         viewModelScope.launch {
-            repository.updateProfile(current.copy(defaultDpi = dpi))
-            _printDpi.value = dpi
-            showBanner("Разрешение Ч/Б лазера: $dpi DPI ReCP")
+            repository.updateProfile(current.copy(defaultDpi = safeDpi))
+            _printDpi.value = safeDpi
+            showBanner("Разрешение задания: $safeDpi DPI. Это настройка приложения, а не подтверждение режима принтера.")
         }
     }
 
     fun refillOrChangeCartridge(useHighYieldD111L: Boolean) {
         val current = activeProfile.value ?: return
         viewModelScope.launch {
-            val model = if (useHighYieldD111L) "MLT-D111L (Ч/Б • 1800 стр.)" else "MLT-D111S (Ч/Б • 1000 стр.)"
-            val cap = if (useHighYieldD111L) 1800 else 1000
+            val model = if (useHighYieldD111L) "MLT-D111L (заявленный ресурс 1800 стр.)" else "MLT-D111S (заявленный ресурс 1000 стр.)"
+            val capacity = if (useHighYieldD111L) 1800 else 1000
             repository.updateProfile(
                 current.copy(
                     cartridgeModel = model,
-                    cartridgeCapacityPages = cap,
-                    tonerPercent = 100
+                    cartridgeCapacityPages = capacity
+                    // Selecting a model cannot physically replace or refill the cartridge.
                 )
             )
-            showBanner("Чёрный картридж $model установлен на 100% ($cap стр.)")
+            showBanner("Модель картриджа сохранена: $model. Замена и уровень тонера не подтверждены.")
         }
     }
 
     fun refillPaperTray() {
-        val current = activeProfile.value ?: return
-        viewModelScope.launch {
-            repository.updateProfile(current.copy(paperTrayPercent = 100))
-            showBanner("Лоток 1 заполнен: 150 листов A4 (80 г/м²)")
-        }
+        showBanner("Заполните лоток физически. M2070 не передал приложению достоверный уровень бумаги.")
     }
 
     fun runDrumCleaningCycle() {
-        val current = activeProfile.value ?: return
-        if (_isMaintenanceRunning.value) return
-        viewModelScope.launch {
-            _isMaintenanceRunning.value = true
-            showBanner("Отправка команды очистки барабана OPC на Samsung M2070...")
-            val cleanText = "СЕРВИСНЫЙ ЛИСТ ОЧИСТКИ ФОТОБАРАБАНА (OPC DRUM CLEANING)\nSamsung Xpress M2070 Monochrome Laser"
-            val res = M2070HardwareEngine.executeFastSplPrint(
-                context = getApplication(),
-                profile = current,
-                jobTitle = "OPC_DRUM_CLEAN_M2070",
-                documentText = cleanText,
-                pages = 1,
-                copies = 1,
-                dpi = 600,
-                duplexManual = false
-            )
-            _isMaintenanceRunning.value = false
-            if (res.success) {
-                val newDrumHealth = min(100, current.drumHealthPercent + 5)
-                repository.updateProfile(
-                    current.copy(
-                        drumHealthPercent = newDrumHealth,
-                        totalPrintedPages = current.totalPrintedPages + 1
-                    )
-                )
-                showBanner("Лист очистки барабана отправлен на M2070 (${res.statusBadge})")
-            } else {
-                showBanner(res.errorMessage ?: "Принтер не подключён по USB OTG")
-            }
-        }
+        showBanner("Аппаратная очистка барабана не реализована. Обычная печать не очищает барабан, поэтому ложное задание не отправлено.")
     }
 
     // Quick Print methods
