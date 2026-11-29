@@ -1765,8 +1765,6 @@ object M2070HardwareEngine {
      * Generates the official Samsung Xpress M2070 (USB Monochrome) Configuration & Supplies Report text.
      */
     fun generateConfigurationReportText(profile: PrinterProfileEntity): String {
-        val ecoRemainingBonus = if (profile.ecoMode) 1.2f else 1.0f
-        val estPagesLeft = ((profile.cartridgeCapacityPages * (profile.tonerPercent / 100f)) * ecoRemainingBonus).toInt()
         return """
             ========================================================
             SAMSUNG XPRESS M2070 - MONOCHROME USB CONFIGURATION PAGE
@@ -1778,21 +1776,21 @@ object M2070HardwareEngine {
             USB Hardware ID:     ${profile.macAddress}
             Interface Endpoint:  ${profile.ipAddress}
             Connection Mode:     ${profile.connectionType}
-            Printer Language:    SPL (Samsung Printer Language) / QPDL v2
+            Printer Language:    определяется драйвером; не подтверждено приложением
             --------------------------------------------------------
-            MONOCHROME TONER TELEMETRY (BLACK MLT-D111 SERIES)
+            SUPPLIES (данные датчиков не получены)
             --------------------------------------------------------
             Black Cartridge:     ${profile.cartridgeModel}
-            Black Toner Level:   ${profile.tonerPercent}% (~$estPagesLeft Ч/Б стр. A4 @ 5%)
-            Imaging Drum (OPC):  ${profile.drumHealthPercent}% (Monochrome Drum Normal)
-            Paper Tray 1 Status: ${profile.paperTrayPercent}% (A4 210x297 mm, 80 g/m²)
-            Fuser Unit Temp:     ${profile.fuserTempCelsius} °C (Ready for 20 ppm)
+            Black Toner Level:   ${if (profile.tonerPercent > 0) "${profile.tonerPercent}% (не подтверждено датчиком)" else "Недоступно"}
+            Imaging Drum (OPC):  ${if (profile.drumHealthPercent > 0) "${profile.drumHealthPercent}% (оценка приложения)" else "Недоступно"}
+            Paper Tray 1 Status: ${if (profile.paperTrayPercent > 0) "${profile.paperTrayPercent}% (не подтверждено датчиком)" else "Недоступно"}
+            Fuser Unit Temp:     Недоступно (датчик не опрошен)
             --------------------------------------------------------
             COUNTERS & HARDWARE BUTTON SETTINGS
             --------------------------------------------------------
-            Total B&W Printed:   ${profile.totalPrintedPages} pages
-            Total CIS Scanned:   ${profile.totalScannedPages} pages
-            Eco Button Mode:     ${if (profile.ecoMode) "ACTIVE (-20% Black Toner)" else "OFF"}
+            App print submissions: ${profile.totalPrintedPages} (не аппаратный счётчик)
+            App scan records:     ${profile.totalScannedPages} (не аппаратный счётчик)
+            App toner-save preference: ${if (profile.tonerSaveMode) "ON" else "OFF"} (не состояние кнопки принтера)
             Black Darkness:      ${when (profile.darknessLevel) { 1 -> "Light (1)"; 3 -> "Dark (3)"; else -> "Normal (2)" }}
             Resolution (ReCP):   ${profile.defaultDpi} x ${profile.defaultDpi} dpi (Monochrome)
             Auto Power Off:      ${profile.autoSleepMinutes} min
