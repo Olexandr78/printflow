@@ -158,8 +158,8 @@ object M2070HardwareEngine {
                 dev.getInterface(idx).interfaceClass == UsbConstants.USB_CLASS_PRINTER
             }
         }?.let { return it }
-        // Fallback: if any single USB device is plugged in via OTG
-        return devices.firstOrNull()
+        // Do not claim an unrelated USB accessory is the printer.
+        return null
     }
 
     /**
@@ -235,11 +235,11 @@ object M2070HardwareEngine {
             }
 
             val elapsedMs = max(1, ((System.nanoTime() - startNs) / 1_000_000L).toInt())
-            val mfg = try { usbDevice.manufacturerName ?: "Samsung" } catch (_: Exception) { "Samsung" }
+            val mfg = try { usbDevice.manufacturerName ?: "Unknown manufacturer" } catch (_: Exception) { "Unknown manufacturer" }
             val prod = try { usbDevice.productName ?: "M2070 Series" } catch (_: Exception) { "M2070 Series" }
             val sn = try {
-                if (hasPerm) usbDevice.serialNumber ?: "USB-$vidHex-$pidHex" else "Требуется доступ USB"
-            } catch (_: Exception) { "USB-$vidHex-$pidHex" }
+                if (hasPerm) usbDevice.serialNumber ?: "Серийный номер недоступен" else "Требуется доступ USB"
+            } catch (_: Exception) { "Серийный номер недоступен" }
 
             val snapshot = UsbConnectionSnapshot(
                 isDeviceAttached = true,
@@ -250,7 +250,7 @@ object M2070HardwareEngine {
                 manufacturerName = mfg,
                 productName = prod,
                 serialNumber = sn,
-                ieee1284DeviceId = ieee1284.ifBlank { "MFG:$mfg;MDL:$prod;CMD:SPL;" },
+                ieee1284DeviceId = ieee1284,
                 pjlStatusResponse = pjlStatus,
                 printerInterfaceFound = hasPrinterIf,
                 scannerInterfaceFound = hasScannerIf,
