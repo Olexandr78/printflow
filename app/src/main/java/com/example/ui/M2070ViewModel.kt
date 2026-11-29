@@ -738,24 +738,26 @@ class M2070ViewModel(application: Application) : AndroidViewModel(application) {
                 val elapsedMs = (System.currentTimeMillis() - startMs).toInt()
                 val title = "${_scanTitle.value.ifBlank { "Изображение_M2070" }}.${_scanFormat.value.lowercase()}"
 
-                if (andDirectCopy) {
-                    val printResult = M2070HardwareEngine.executeFastSplPrint(
+                val copyQueued = if (andDirectCopy) {
+                    val queued = M2070HardwareEngine.printViaAndroidSystemSpooler(
                         context = getApplication(),
                         profile = profile,
                         jobTitle = "COPY_$title",
-                        documentText = "",
-                        pages = 1,
-                        copies = 1,
+                        documentBody = "",
+                        pagesCount = 1,
+                        copiesCount = 1,
                         dpi = 600,
-                        duplexManual = false,
                         renderedBitmaps = listOf(outputBitmap)
                     )
-                    if (printResult.success) {
-                        showBanner("Копия отправлена на принтер; исходное изображение сохранено: $savedPath")
-                    } else {
-                        showBanner("Изображение сохранено ($savedPath), но печать не выполнена: ${printResult.errorMessage}")
-                    }
+                    showBanner(
+                        if (queued) "Изображение сохранено ($savedPath) и передано Android Print Spooler. Физическая копия ещё не подтверждена."
+                        else "Изображение сохранено ($savedPath), но Android PrintManager недоступен."
+                    )
+                    queued
                 } else {
+                    false
+                }
+                if (!andDirectCopy) {
                     showBanner(
                         if (sourceImage != null) "Изображение обработано и сохранено: $savedPath"
                         else "Сканирование завершено: $savedPath"
@@ -764,7 +766,7 @@ class M2070ViewModel(application: Application) : AndroidViewModel(application) {
 
                 repository.insertJob(
                     PrintScanJobEntity(
-                        jobType = if (andDirectCopy) "COPY" else if (sourceImage != null) "IMAGE" else "SCAN",
+                        jobType = if (sourceImage != null) "IMAGE" else "SCAN",
                         title = title,
                         subtitle = "Сохранено: $savedPath • $dpi DPI",
                         pages = 1,
@@ -774,8 +776,8 @@ class M2070ViewModel(application: Application) : AndroidViewModel(application) {
                         format = _scanFormat.value,
                         fileSizeKb = (outputBitmap.byteCount / 1024).coerceAtLeast(1),
                         durationMs = elapsedMs,
-                        status = "Файл сохранён",
-                        pjlCommandPreview = if (sourceImage != null) "IMAGE_PROCESS DPI=$dpi" else "USB_SCAN DPI=$dpi",
+                        status = if (andDirectCopy && copyQueued) "Файл сохранён; задание передано Android Print Spooler" else "Файл сохранён",
+                        pjlCommandPreview = if (sourceImage != null) "IMAGE_PROCESS DPI=$dpi" else "HARDWARE_SCAN_RESULT DPI=$dpi",
                         documentPreviewText = "Файл сохранён: $savedPath"
                     )
                 )
