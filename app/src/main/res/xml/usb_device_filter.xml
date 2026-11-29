@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Samsung Electronics Co., Ltd (VID 0x04E8 = 1256), including Xpress M2070 (PID 0x3469 = 13417) -->
+    <usb-device vendor-id="1256" product-id="13417" />
+    <usb-device vendor-id="1256" />
+    <!-- Any standard USB Printer Class (0x07 = 7) device -->
+    <usb-device class="7" />
+</resources>

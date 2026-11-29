@@ -1,0 +1,6 @@
+{
+  "name": "M2070 Control",
+  "description": "Быстрое управление принтером и сканером Samsung Xpress M2070: печать документов, сканирование, уровень тонера MLT-D111S и сетевая диагностика.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

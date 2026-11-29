@@ -1,0 +1,13 @@
+<resources>
+    <string name="app_name">M2070 Control</string>
+    <string name="nav_dashboard">Пульт M2070</string>
+    <string name="nav_print">Быстрая печать</string>
+    <string name="nav_scan">Сканер CIS</string>
+    <string name="nav_toner">Тонер D111S</string>
+    <string name="nav_history">Журнал</string>
+    <string name="status_ready">Готов к печати • В сети</string>
+    <string name="status_eco_active">Eco-режим активен (-20% тонера)</string>
+    <string name="printer_hero_desc">Иллюстрация МФУ Samsung Xpress M2070</string>
+    <string name="quick_print_button">Печать в 1 касание</string>
+    <string name="quick_scan_button">Быстрое сканирование</string>
+</resources>
