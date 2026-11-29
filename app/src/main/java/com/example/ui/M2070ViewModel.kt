@@ -563,67 +563,8 @@ class M2070ViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun executeDirectFastPrint() {
-        val profile = activeProfile.value ?: return
-        if (_isPrinting.value) return
-        viewModelScope.launch {
-            _isPrinting.value = true
-            val title = _printTitle.value.ifBlank { "ЧБ_Печать_M2070.pdf" }
-            val body = _printBody.value.ifBlank { M2070HardwareEngine.generateConfigurationReportText(profile) }
-            val pages = _printPages.value
-            val copies = _printCopies.value
-            val dpi = _printDpi.value
-            val duplex = _manualDuplex.value
-            val bitmaps = _renderedPrintPages.value.takeIf { it.isNotEmpty() }
-
-            val result = M2070HardwareEngine.executeFastSplPrint(
-                context = getApplication(),
-                profile = profile,
-                jobTitle = title,
-                documentText = body,
-                pages = pages,
-                copies = copies,
-                dpi = dpi,
-                duplexManual = duplex,
-                renderedBitmaps = bitmaps,
-                splDriverMode = _printLayoutConfig.value.splDriverMode
-            )
-
-            _isPrinting.value = false
-
-            if (result.success) {
-                val totalSheets = pages * copies
-                val newToner = max(3, profile.tonerPercent - max(1, totalSheets / 6))
-                val newPaper = max(5, profile.paperTrayPercent - max(1, totalSheets))
-                repository.updateProfile(
-                    profile.copy(
-                        tonerPercent = newToner,
-                        paperTrayPercent = newPaper,
-                        totalPrintedPages = profile.totalPrintedPages + totalSheets
-                    )
-                )
-
-                repository.insertJob(
-                    PrintScanJobEntity(
-                        jobType = "PRINT",
-                        title = title,
-                        subtitle = "Ч/Б • $copies экз. × $pages стр. • ${result.bytesTransferred / 1024} КБ QPDL",
-                        pages = pages,
-                        copies = copies,
-                        dpi = dpi,
-                        colorMode = "Ч/Б Лазер (QPDL v2)",
-                        format = "SPL/QPDL (USB)",
-                        fileSizeKb = max(1, result.bytesTransferred / 1024),
-                        durationMs = result.durationMs,
-                        status = result.statusBadge,
-                        pjlCommandPreview = result.pjlStream,
-                        documentPreviewText = body
-                    )
-                )
-                showBanner("Успешно отправлено на M2070: ${result.bytesTransferred / 1024} КБ за ${result.durationMs} мс!")
-            } else {
-                showBanner(result.errorMessage ?: "Ошибка отправки на принтер")
-            }
-        }
+        // Use Android's installed print service/driver, not the unverified raw QPDL encoder.
+        triggerAndroidSystemPrint(getApplication())
     }
 
     fun triggerAndroidSystemPrint(context: Context) {
@@ -631,8 +572,7 @@ class M2070ViewModel(application: Application) : AndroidViewModel(application) {
         val title = _printTitle.value.ifBlank { "Документ_M2070_ЧБ" }
         val body = _printBody.value.ifBlank { M2070HardwareEngine.generateConfigurationReportText(profile) }
         val bitmaps = _renderedPrintPages.value.takeIf { it.isNotEmpty() }
-
-        M2070HardwareEngine.printViaAndroidSystemSpooler(
+        val accepted = M2070HardwareEngine.printViaAndroidSystemSpooler(
             context = context,
             profile = profile,
             jobTitle = title,
@@ -642,25 +582,10 @@ class M2070ViewModel(application: Application) : AndroidViewModel(application) {
             dpi = _printDpi.value,
             renderedBitmaps = bitmaps
         )
-        viewModelScope.launch {
-            repository.insertJob(
-                PrintScanJobEntity(
-                    jobType = "PRINT",
-                    title = title,
-                    subtitle = "Системный Ч/Б спулер Android (Monochrome PDF A4)",
-                    pages = bitmaps?.size ?: _printPages.value,
-                    copies = _printCopies.value,
-                    dpi = _printDpi.value,
-                    colorMode = "Ч/Б Монохром",
-                    format = "PDF Spool",
-                    fileSizeKb = 240 * (bitmaps?.size ?: _printPages.value),
-                    durationMs = 22,
-                    status = "Системная Ч/Б печать",
-                    pjlCommandPreview = "@PJL JOB NAME=\"$title\" COLORSPACE=MONOCHROME MODE=ANDROID_PRINT_MANAGER",
-                    documentPreviewText = body
-                )
-            )
-        }
+        showBanner(
+            if (accepted) "Документ передан Android Print Spooler. Выбери установленный драйвер Samsung. Физическая печать ещё не подтверждена."
+            else "На устройстве недоступен Android PrintManager."
+        )
     }
 
     // CIS Scanner methods
