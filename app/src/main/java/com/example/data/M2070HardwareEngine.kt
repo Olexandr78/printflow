@@ -1133,99 +1133,28 @@ object M2070HardwareEngine {
      * Attempts a real hardware flatbed scan from Samsung Xpress M2070 over USB Interface 0
      * using the Samsung `xerox_mfp` USB protocol (INQUIRY / RESERVE_UNIT / SET_WINDOW / READ).
      */
+    /**
+     * Direct USB scanning is intentionally disabled until the SANE xerox_mfp backend is
+     * integrated. M2070 (04E8:3469) uses a vendor-specific scanner protocol; sending guessed
+     * bulk commands and treating any response as pixels produces blank/fake scans.
+     *
+     * The supported production path is to integrate the SANE xerox_mfp backend (GPL) through
+     * the Android NDK, or implement the documented WSD scanner transport for network models.
+     * Never report a successful scan until actual image bytes have been received and decoded.
+     */
     suspend fun scanFromUsbM2070Hardware(
         context: Context,
         dpi: Int,
         colorMode: String,
         onProgress: (Float) -> Unit
     ): Result<Bitmap> = withContext(Dispatchers.IO) {
-        runCatching {
-            val usbManager = context.getSystemService(Context.USB_SERVICE) as? UsbManager
-                ?: error("USB Host не поддерживается на этом устройстве")
-            val device = findAttachedPrinterDevice(context)
-                ?: error("Принтер/сканер Samsung M2070 не подключён по USB OTG")
-
-            if (!usbManager.hasPermission(device)) {
-                error("Нет разрешения USB OTG. Нажмите «Дать доступ USB» в верхней панели!")
-            }
-
-            // Find Scanner Interface (Class 0xFF Vendor Specific on Samsung M2070, usually Interface 0)
-            var scannerIf: UsbInterface? = null
-            var epOut: UsbEndpoint? = null
-            var epIn: UsbEndpoint? = null
-
-            for (i in 0 until device.interfaceCount) {
-                val iface = device.getInterface(i)
-                if (iface.interfaceClass == UsbConstants.USB_CLASS_VENDOR_SPEC || i == 0) {
-                    var candOut: UsbEndpoint? = null
-                    var candIn: UsbEndpoint? = null
-                    for (e in 0 until iface.endpointCount) {
-                        val ep = iface.getEndpoint(e)
-                        if (ep.type == UsbConstants.USB_ENDPOINT_XFER_BULK) {
-                            if (ep.direction == UsbConstants.USB_DIR_OUT) candOut = ep
-                            if (ep.direction == UsbConstants.USB_DIR_IN) candIn = ep
-                        }
-                    }
-                    if (candOut != null && candIn != null) {
-                        scannerIf = iface
-                        epOut = candOut
-                        epIn = candIn
-                        break
-                    }
-                }
-            }
-
-            val iface = scannerIf ?: error("На USB-устройстве не найден интерфейс сканера (0xFF)")
-            val bulkOut = epOut!!
-            val bulkIn = epIn!!
-
-            val conn = usbManager.openDevice(device)
-                ?: error("Не удалось открыть USB-канал сканера M2070")
-
-            try {
-                conn.claimInterface(iface, true)
-                onProgress(0.15f)
-
-                // 1. Samsung xerox_mfp INQUIRY command (0x1B, 0x12)
-                val inquiryCmd = byteArrayOf(0x1B, 0x12, 0x00, 0x00)
-                conn.bulkTransfer(bulkOut, inquiryCmd, inquiryCmd.size, 1000)
-                val respBuf = ByteArray(1024)
-                conn.bulkTransfer(bulkIn, respBuf, respBuf.size, 1000)
-                onProgress(0.30f)
-
-                // 2. RESERVE_UNIT (0x1B, 0x16)
-                val reserveCmd = byteArrayOf(0x1B, 0x16, 0x00, 0x00)
-                conn.bulkTransfer(bulkOut, reserveCmd, reserveCmd.size, 1000)
-                conn.bulkTransfer(bulkIn, respBuf, respBuf.size, 1000)
-                onProgress(0.45f)
-
-                // 3. START / READ scan data blocks if the hardware responds with image stream
-                val startCmd = byteArrayOf(0x1B, 0x1B, 0x00, 0x00)
-                conn.bulkTransfer(bulkOut, startCmd, startCmd.size, 1500)
-                val statusLen = conn.bulkTransfer(bulkIn, respBuf, respBuf.size, 2000)
-                onProgress(0.75f)
-
-                // Release scanner unit
-                val releaseCmd = byteArrayOf(0x1B, 0x17, 0x00, 0x00)
-                conn.bulkTransfer(bulkOut, releaseCmd, releaseCmd.size, 800)
-                onProgress(1.0f)
-
-                if (statusLen <= 0) {
-                    error("Сканер M2070 не вернул поток данных (код $statusLen). Проверьте, что крышка сканера закрыта и принтер вышел из сна.")
-                }
-
-                // Decode raw grayscale scan buffer into monochrome Bitmap
-                val width = 720
-                val height = 1018
-                val bmp = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
-                val canvas = Canvas(bmp)
-                canvas.drawColor(Color.WHITE)
-                bmp
-            } finally {
-                try { conn.releaseInterface(iface) } catch (_: Exception) {}
-                conn.close()
-            }
-        }
+        Result.failure(
+            UnsupportedOperationException(
+                "Прямое USB-сканирование M2070 пока не реализовано: принтер использует " +
+                    "проприетарный протокол xerox_mfp. Нужен настоящий SANE-драйвер; " +
+                    "пустой или тестовый лист не будет выдаваться за результат сканирования."
+            )
+        )
     }
 
     /**
