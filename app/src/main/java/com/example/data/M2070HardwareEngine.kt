@@ -1170,8 +1170,8 @@ object M2070HardwareEngine {
         copiesCount: Int,
         dpi: Int,
         renderedBitmaps: List<Bitmap>? = null
-    ) {
-        val printManager = context.getSystemService(Context.PRINT_SERVICE) as? PrintManager ?: return
+    ): Boolean {
+        val printManager = context.getSystemService(Context.PRINT_SERVICE) as? PrintManager ?: return false
         val jobName = "M2070_BW_${jobTitle.replace(" ", "_")}"
 
         val isLandscapePage = renderedBitmaps?.firstOrNull()?.let { it.width > it.height } == true
@@ -1269,6 +1269,7 @@ object M2070HardwareEngine {
         }
 
         printManager.print(jobName, adapter, attributes)
+        return true // Accepted by Android PrintManager; physical printing is not confirmed here.
     }
 
     /**
