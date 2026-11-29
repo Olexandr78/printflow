@@ -16,7 +16,6 @@ import com.example.data.PrinterProfileEntity
 import com.example.data.PrinterRepository
 import com.example.data.ScanPresetType
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -791,111 +790,106 @@ class M2070ViewModel(application: Application) : AndroidViewModel(application) {
     fun startFlatbedScan(andDirectCopy: Boolean = false) {
         val profile = activeProfile.value ?: return
         if (_isScanning.value) return
+
         viewModelScope.launch {
             _isScanning.value = true
-            _scanProgress.value = 0.05f
+            _scanProgress.value = 0f
             val startMs = System.currentTimeMillis()
             val dpi = _scanDpi.value
+            val sourceImage = importedBitmapSource
 
-            // 1. Try real USB hardware scanner if attached
-            val usbScanResult = M2070HardwareEngine.scanFromUsbM2070Hardware(
-                context = getApplication(),
-                dpi = dpi,
-                colorMode = _scanColorMode.value,
-                onProgress = { p -> _scanProgress.value = p }
-            )
-
-            val bmp = if (usbScanResult.isSuccess) {
-                val hwBmp = usbScanResult.getOrThrow()
-                importedBitmapSource = hwBmp
-                M2070HardwareEngine.renderScanPreviewBitmap(
-                    preset = _scanPreset.value,
-                    dpi = dpi,
-                    colorMode = _scanColorMode.value,
-                    contrastPercent = _scanContrast.value,
-                    brightnessPercent = _scanBrightness.value,
-                    autoDeskew = _scanAutoDeskew.value,
-                    customDocumentTitle = _scanTitle.value.ifBlank { "Документ A4 (Ч/Б)" },
-                    sourceBitmap = hwBmp
-                )
-            } else {
-                // Process the current loaded image or preset sheet and save to device
-                for (step in 1..10) {
-                    delay(40L)
-                    _scanProgress.value = step / 10f
+            try {
+                // A camera/gallery image is a real user-provided source, not a hardware scan.
+                // Process it only when the user has explicitly imported or captured one.
+                val sourceBitmap = if (sourceImage != null) {
+                    sourceImage
+                } else {
+                    val hardwareResult = M2070HardwareEngine.scanFromUsbM2070Hardware(
+                        context = getApplication(),
+                        dpi = dpi,
+                        colorMode = _scanColorMode.value,
+                        onProgress = { progress -> _scanProgress.value = progress }
+                    )
+                    hardwareResult.getOrElse { error ->
+                        showBanner(error.localizedMessage ?: "Сканер не вернул изображение.")
+                        return@launch
+                    }
                 }
-                M2070HardwareEngine.renderScanPreviewBitmap(
+
+                val outputBitmap = M2070HardwareEngine.renderScanPreviewBitmap(
                     preset = _scanPreset.value,
                     dpi = dpi,
                     colorMode = _scanColorMode.value,
                     contrastPercent = _scanContrast.value,
                     brightnessPercent = _scanBrightness.value,
                     autoDeskew = _scanAutoDeskew.value,
-                    customDocumentTitle = _scanTitle.value.ifBlank { "Документ A4 (Ч/Б)" },
-                    sourceBitmap = importedBitmapSource
+                    customDocumentTitle = _scanTitle.value.ifBlank { "Документ A4" },
+                    sourceBitmap = sourceBitmap
                 )
-            }
+                _scannedBitmap.value = outputBitmap
+                _scanProgress.value = 1f
 
-            _scannedBitmap.value = bmp
-
-            val saveRes = M2070HardwareEngine.saveScanToDeviceDownloads(
-                context = getApplication(),
-                bitmap = bmp,
-                rawTitle = _scanTitle.value.ifBlank { "Скан_M2070_ЧБ" },
-                format = _scanFormat.value
-            )
-            val savedPath = saveRes.getOrNull() ?: "Download/M2070_Scans/${_scanTitle.value}.${_scanFormat.value.lowercase()}"
-            _lastSavedScanPath.value = savedPath
-
-            val elapsedMs = (System.currentTimeMillis() - startMs).toInt()
-            val title = "${_scanTitle.value.ifBlank { "Скан_M2070_ЧБ" }}.${_scanFormat.value.lowercase()}"
-
-            // If 1:1 Copy mode was requested, immediately dispatch the scanned Bitmap to the USB printer!
-            if (andDirectCopy) {
-                val printRes = M2070HardwareEngine.executeFastSplPrint(
+                val saveResult = M2070HardwareEngine.saveScanToDeviceDownloads(
                     context = getApplication(),
-                    profile = profile,
-                    jobTitle = "COPY_$title",
-                    documentText = "",
-                    pages = 1,
-                    copies = 1,
-                    dpi = 600,
-                    duplexManual = false,
-                    renderedBitmaps = listOf(bmp)
+                    bitmap = outputBitmap,
+                    rawTitle = _scanTitle.value.ifBlank { "Изображение_M2070" },
+                    format = _scanFormat.value
                 )
-                _isScanning.value = false
-                if (printRes.success) {
-                    showBanner("Ксерокопия отправлена на M2070 + скан сохранён: $savedPath")
-                } else {
-                    showBanner("Скан сохранён ($savedPath). Для печати копии: ${printRes.errorMessage}")
+                val savedPath = saveResult.getOrElse { error ->
+                    showBanner("Изображение обработано, но не сохранено: ${error.localizedMessage}")
+                    return@launch
                 }
-            } else {
-                _isScanning.value = false
-                val usbNote = usbScanResult.exceptionOrNull()?.localizedMessage
-                if (usbNote != null && importedBitmapSource == null) {
-                    showBanner("Скан сохранён ($savedPath). Примечание USB: $usbNote")
-                } else {
-                    showBanner("Скан успешно сохранён: $savedPath")
-                }
-            }
+                _lastSavedScanPath.value = savedPath
 
-            repository.insertJob(
-                PrintScanJobEntity(
-                    jobType = if (andDirectCopy) "COPY" else "SCAN",
-                    title = title,
-                    subtitle = "Сохранено: $savedPath • $dpi DPI",
-                    pages = 1,
-                    copies = 1,
-                    dpi = dpi,
-                    colorMode = _scanColorMode.value,
-                    format = _scanFormat.value,
-                    fileSizeKb = 460,
-                    durationMs = elapsedMs,
-                    status = "Сохранено в Загрузки",
-                    pjlCommandPreview = "USB_SCAN DEV=M2070 VID=04E8 PID=3469 DPI=$dpi SAVED=\"$savedPath\"",
-                    documentPreviewText = "Файл сохранён: $savedPath"
+                val elapsedMs = (System.currentTimeMillis() - startMs).toInt()
+                val title = "${_scanTitle.value.ifBlank { "Изображение_M2070" }}.${_scanFormat.value.lowercase()}"
+
+                if (andDirectCopy) {
+                    val printResult = M2070HardwareEngine.executeFastSplPrint(
+                        context = getApplication(),
+                        profile = profile,
+                        jobTitle = "COPY_$title",
+                        documentText = "",
+                        pages = 1,
+                        copies = 1,
+                        dpi = 600,
+                        duplexManual = false,
+                        renderedBitmaps = listOf(outputBitmap)
+                    )
+                    if (printResult.success) {
+                        showBanner("Копия отправлена на принтер; исходное изображение сохранено: $savedPath")
+                    } else {
+                        showBanner("Изображение сохранено ($savedPath), но печать не выполнена: ${printResult.errorMessage}")
+                    }
+                } else {
+                    showBanner(
+                        if (sourceImage != null) "Изображение обработано и сохранено: $savedPath"
+                        else "Сканирование завершено: $savedPath"
+                    )
+                }
+
+                repository.insertJob(
+                    PrintScanJobEntity(
+                        jobType = if (andDirectCopy) "COPY" else if (sourceImage != null) "IMAGE" else "SCAN",
+                        title = title,
+                        subtitle = "Сохранено: $savedPath • $dpi DPI",
+                        pages = 1,
+                        copies = 1,
+                        dpi = dpi,
+                        colorMode = _scanColorMode.value,
+                        format = _scanFormat.value,
+                        fileSizeKb = (outputBitmap.byteCount / 1024).coerceAtLeast(1),
+                        durationMs = elapsedMs,
+                        status = "Файл сохранён",
+                        pjlCommandPreview = if (sourceImage != null) "IMAGE_PROCESS DPI=$dpi" else "USB_SCAN DPI=$dpi",
+                        documentPreviewText = "Файл сохранён: $savedPath"
+                    )
                 )
-            )
+            } catch (error: Exception) {
+                showBanner(error.localizedMessage ?: "Не удалось обработать изображение.")
+            } finally {
+                _isScanning.value = false
+            }
         }
     }
 
